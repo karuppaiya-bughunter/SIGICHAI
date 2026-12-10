@@ -3,11 +3,12 @@ pipeline {
 
     environment {
         CI = 'true'
+        PLAYWRIGHT_DOWNLOAD_CONNECTION_TIMEOUT = '120000'
     }
 
     options {
         disableConcurrentBuilds()
-        timeout(time: 15, unit: 'MINUTES')
+        timeout(time: 30, unit: 'MINUTES')
     }
 
     stages {
@@ -25,7 +26,26 @@ pipeline {
 
         stage('Install Playwright Chromium Browser') {
             steps {
-                bat 'npx playwright install chromium'
+                script {
+                    def chromiumCached = bat(
+                        script: 'node -e "const fs = require(\'fs\'); const { chromium } = require(\'@playwright/test\'); (async () => { if (!fs.existsSync(chromium.executablePath())) process.exit(1); const b = await chromium.launch({ headless: true }); await b.close(); })().catch(() => process.exit(1));"',
+                        returnStatus: true
+                    ) == 0
+
+                    if (chromiumCached) {
+                        echo 'Playwright Chromium is already available in the Jenkins browser cache. Skipping installation.'
+                    } else {
+                        retry(3) {
+                            try {
+                                bat 'npx playwright install chromium'
+                            } catch (err) {
+                                echo "Playwright Chromium download failed: ${err.message}. Retrying after 10 seconds..."
+                                sleep(time: 10, unit: 'SECONDS')
+                                throw err
+                            }
+                        }
+                    }
+                }
             }
         }
 
